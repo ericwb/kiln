@@ -2,7 +2,12 @@
 # Opens files and folders in Kiln, e.g. `kiln .` or `kiln notes.md src/`.
 # Paths that don't exist yet are created as empty files.
 self=$(realpath "$0" 2>/dev/null || echo "$0")
-for APP in "$KILN_APP" /Applications/Kiln.app "$HOME/Applications/Kiln.app" "$(dirname "$self")/../build/Kiln.app"; do
+# The copy inside Kiln.app (what Homebrew links) opens the app it belongs to.
+case "$self" in
+    */Contents/Resources/bin/kiln) own=${self%/Contents/Resources/bin/kiln} ;;
+    *) own= ;;
+esac
+for APP in "$KILN_APP" "$own" /Applications/Kiln.app "$HOME/Applications/Kiln.app" "$(dirname "$self")/../build/Kiln.app"; do
     [ -n "$APP" ] && [ -d "$APP" ] && break
 done
 if [ ! -d "$APP" ]; then
