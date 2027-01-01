@@ -10,7 +10,21 @@ make test       # core self-tests + performance checks
 kiln .          # open a folder (like `subl .`)
 ```
 
-Requires macOS 15+ and the Swift toolchain (Command Line Tools are enough; Xcode is not needed).
+Requires macOS 15+. Building needs the Swift toolchain (Command Line Tools are enough; Xcode is not needed).
+
+## Install
+
+```
+brew install --cask ericwb/tap/kiln
+```
+
+This also links the `kiln` command. Or download the disk image for your Mac from
+[Releases](https://github.com/ericwb/kiln/releases), open it, and drag Kiln to Applications.
+Builds aren't notarized, so either way clear the download quarantine once:
+
+```
+xattr -dr com.apple.quarantine /Applications/Kiln.app
+```
 
 ## What it does
 
@@ -59,6 +73,19 @@ Measured by `make test` on a 58 MB, one-million-line file: load 56 ms, 3 µs per
 full-buffer search. Cold start to first frame with a 72 MB file is about 0.2 s. The editor draws only
 visible lines, highlights lazily in a window around the viewport, and never does per-keystroke work
 proportional to file size.
+
+## CI and releases
+
+- **CI** (`.github/workflows/ci.yml`) tests, builds and verifies Apple silicon and Intel apps on
+  every push to `main` and every pull request, and keeps their disk images for 14 days.
+- **Release** (`.github/workflows/release.yml`): push a tag to publish drag-to-install disk
+  images, with SHA-256 checksums, as a GitHub Release:
+
+  ```
+  git tag v1.0.0 && git push origin v1.0.0
+  ```
+
+- `scripts/make-dmg.sh <app> <dmg>` builds the same disk image locally.
 
 ## Layout
 

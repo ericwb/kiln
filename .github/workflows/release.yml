@@ -1,0 +1,117 @@
+name: Release
+
+# Push a tag like v1.0.0 to build both architectures and publish a GitHub
+# Release with a drag-to-install disk image for each:
+#   Kiln-1.0.0-apple-silicon.dmg, Kiln-1.0.0-intel.dmg (+ .sha256)
+# If the release already exists (e.g. created on github.com), the images are
+# attached to it, older Kiln-* files are removed, and download notes are
+# added to its description.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to (re)build and release, e.g. v1.0.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (${{ matrix.label }})
+    runs-on: macos-26
+    strategy:
+      matrix:
+        include:
+          - arch: arm64
+            label: Apple silicon
+            slug: apple-silicon
+          - arch: x86_64
+            label: Intel
+            slug: intel
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Test
+        # A tag can be pushed on a commit CI never saw. Runs natively on the
+        # runner; the x86_64 job cross-compiles the app.
+        if: matrix.arch == 'arm64'
+        run: make test
+
+      - name: Build
+        env:
+          ARCH: ${{ matrix.arch }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: VERSION="${TAG#v}" scripts/bundle.sh
+
+      - name: Verify
+        run: scripts/verify-app.sh build/${{ matrix.arch }}/Kiln.app ${{ matrix.arch }}
+
+      - name: Disk image
+        run: |
+          DMG="Kiln-${TAG#v}-${{ matrix.slug }}.dmg"
+          scripts/make-dmg.sh build/${{ matrix.arch }}/Kiln.app "$DMG"
+          shasum -a 256 "$DMG" > "$DMG.sha256"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Kiln-${{ matrix.slug }}
+          path: Kiln-*.dmg*
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Publish
+        run: |
+          ls -l dist
+          V="${TAG#v}"
+          cat > notes.md <<NOTES
+          ## Download
+
+          | Your Mac | Disk image |
+          |---|---|
+          | Apple silicon (M-series) | \`Kiln-$V-apple-silicon.dmg\` |
+          | Intel | \`Kiln-$V-intel.dmg\` |
+
+          Not sure which? Apple menu ▸ About This Mac: *Chip* means Apple silicon, *Processor* means Intel.
+          Requires macOS 15 or later.
+
+          **Install:** open the disk image and drag Kiln to Applications. This build isn't notarized, so clear the download quarantine once:
+
+          \`\`\`
+          xattr -dr com.apple.quarantine /Applications/Kiln.app
+          \`\`\`
+          NOTES
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Drop files from earlier runs (e.g. zips) that this run doesn't produce.
+            for old in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do
+              case "$old" in Kiln-*) [ -e "dist/$old" ] || gh release delete-asset "$TAG" "$old" --yes ;; esac
+            done
+            gh release upload "$TAG" dist/* --clobber
+            body="$(gh release view "$TAG" --json body --jq .body)"
+            if ! grep -q '^## Download$' <<<"$body"; then
+              printf '%s\n\n%s\n' "$(cat notes.md)" "$body" > full.md
+              gh release edit "$TAG" --notes-file full.md
+            fi
+          else
+            gh release create "$TAG" dist/* --title "Kiln $TAG" --notes-file notes.md --generate-notes
+          fi
