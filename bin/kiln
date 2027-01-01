@@ -1,0 +1,16 @@
+#!/bin/sh
+# Opens files and folders in Kiln, e.g. `kiln .` or `kiln notes.md src/`.
+# Paths that don't exist yet are created as empty files.
+self=$(realpath "$0" 2>/dev/null || echo "$0")
+for APP in "$KILN_APP" /Applications/Kiln.app "$HOME/Applications/Kiln.app" "$(dirname "$self")/../build/Kiln.app"; do
+    [ -n "$APP" ] && [ -d "$APP" ] && break
+done
+if [ ! -d "$APP" ]; then
+    echo "kiln: Kiln.app not found (run 'make app' or 'make install')" >&2
+    exit 1
+fi
+[ $# -eq 0 ] && exec open -a "$APP"
+for f in "$@"; do
+    [ -e "$f" ] || : > "$f"
+done
+exec open -a "$APP" "$@"
